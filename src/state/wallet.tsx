@@ -19,6 +19,7 @@ import {
   tokenBalance,
 } from "../lib/pmamm";
 import { MUSDC_MINT } from "../config";
+import { ensureFeeStipend } from "../lib/sponsor";
 
 interface WalletState {
   keypair: Keypair;
@@ -61,28 +62,58 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const claimTestFunds = useCallback(async (): Promise<string> => {
     setClaiming(true);
     try {
-      const res = await fetch(FAUCET_URL, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ wallet: keypair.publicKey.toBase58() }),
-      });
-      const body = (await res.json().catch(() => ({}))) as {
-        error?: string;
-        sol?: number;
-      };
-      if (!res.ok) {
-        throw new Error(body.error ?? `faucet returned ${res.status}`);
+      // 1) Test dollars from the pm-AMM faucet (1 claim per wallet per hour).
+      let faucetError: string | null = null;
+      let faucetSol = 0;
+      try {
+        const res = await fetch(FAUCET_URL, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ wallet: keypair.publicKey.toBase58() }),
+        });
+        const body = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          sol?: number;
+        };
+        if (!res.ok) {
+          faucetError = body.error ?? `faucet returned ${res.status}`;
+        } else {
+          faucetSol = body.sol ?? 0;
+        }
+      } catch (e) {
+        faucetError = e instanceof Error ? e.message : String(e);
       }
-      // Give the RPC a moment to see the transfer before re-reading balances.
+
+      // 2) Fee SOL from the demo sponsor. The faucet's own SOL drip is often
+      // dry, and without SOL the wallet cannot pay fees or token-account
+      // rent — so top it up independently of the faucet claim's outcome.
+      let stipendSent = false;
+      try {
+        stipendSent = await ensureFeeStipend(connection, keypair.publicKey);
+      } catch {
+        // Sponsor dry or RPC hiccup — the message logic below still applies.
+      }
+
+      // Give the RPC a moment to see the transfers before re-reading balances.
       await new Promise((r) => setTimeout(r, 2500));
       await refreshBalances();
-      return body.sol
-        ? `You got 1,000 test dollars plus ${body.sol} test SOL for fees.`
-        : "You got 1,000 test dollars.";
+      const usdcNow = await tokenBalance(connection, MUSDC_MINT, keypair.publicKey);
+
+      if (!faucetError) {
+        return stipendSent || faucetSol
+          ? "You got 1,000 test dollars plus a little test SOL for fees. You're ready to trade!"
+          : "You got 1,000 test dollars.";
+      }
+      if (usdcNow > 0) {
+        return stipendSent
+          ? "This wallet already claimed its test dollars — so we topped up your fee SOL instead. You're ready to trade!"
+          : "This wallet already claimed its test dollars, and you have fee SOL. You're ready to trade!";
+      }
+      throw new Error(faucetError);
     } finally {
       setClaiming(false);
     }
-  }, [keypair, refreshBalances]);
+  }, [connection, keypair, refreshBalances]);
 
   const value: WalletState = {
     keypair,
