@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import type { PublicKey } from "@solana/web3.js";
+import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { decodeName } from "@pm-amm/sdk";
 import { useWallet } from "../state/wallet";
-import { timeLeft, tokenBalance } from "../lib/pmamm";
+import { timeLeft } from "../lib/pmamm";
 
 interface Position {
   pda: PublicKey;
@@ -28,12 +29,22 @@ export function Portfolio() {
     setError(null);
     try {
       const all = await client.fetchAllMarkets(443);
+      // ONE call for every token account the wallet owns. (The old version
+      // fired two RPC calls per market — hundreds of concurrent requests —
+      // and the public RPC's rate limit silently zeroed real balances.)
+      const tokenAccounts = await connection.getParsedTokenAccountsByOwner(
+        keypair.publicKey,
+        { programId: TOKEN_PROGRAM_ID },
+      );
+      const byMint = new Map<string, number>();
+      for (const { account } of tokenAccounts.value) {
+        const info = (account.data as { parsed?: { info?: { mint?: string; tokenAmount?: { uiAmount?: number | null } } } }).parsed?.info;
+        if (info?.mint) byMint.set(info.mint, Number(info.tokenAmount?.uiAmount ?? 0));
+      }
       const rows = await Promise.all(
         all.map(async ({ publicKey, account }) => {
-          const [yes, no] = await Promise.all([
-            tokenBalance(connection, client.yesMint(publicKey), keypair.publicKey),
-            tokenBalance(connection, client.noMint(publicKey), keypair.publicKey),
-          ]);
+          const yes = byMint.get(client.yesMint(publicKey).toBase58()) ?? 0;
+          const no = byMint.get(client.noMint(publicKey).toBase58()) ?? 0;
           if (yes <= 0 && no <= 0) return null;
           const claimable = account.resolved
             ? account.winningSide === 1
