@@ -99,10 +99,10 @@ export function MarketDetail({ row, onBack }: { row: MarketRow; onBack: () => vo
         </p>
         <div className="row">
           <button className="yes" onClick={() => void buy("yes")} disabled={busy !== null || !quote}>
-            {busy === "yes" ? "Buying…" : `Buy YES${quote ? ` · get ≈ ${quote.yes.output.toFixed(2)}` : ""}`}
+            {busy === "yes" ? "Buying…" : `Buy YES${quote ? ` · get ≈ ${(quote.yes.output / 10 ** MUSDC_DECIMALS).toFixed(2)}` : ""}`}
           </button>
           <button className="no" onClick={() => void buy("no")} disabled={busy !== null || !quote}>
-            {busy === "no" ? "Buying…" : `Buy NO${quote ? ` · get ≈ ${quote.no.output.toFixed(2)}` : ""}`}
+            {busy === "no" ? "Buying…" : `Buy NO${quote ? ` · get ≈ ${(quote.no.output / 10 ** MUSDC_DECIMALS).toFixed(2)}` : ""}`}
           </button>
         </div>
         <p className="muted small">
