@@ -18,6 +18,14 @@ pm-AMM faucet in one tap, and lets the user trade immediately. The product
 question of this hackathon — *could real people actually use this?* — starts
 with onboarding, and onboarding starts here.
 
+One detail that makes or breaks that flow: a wallet with test dollars but
+zero SOL cannot pay transaction fees or token-account rent, so it cannot
+trade at all — and the faucet's SOL drip is often dry. OddsOn therefore runs
+a small **fee sponsor**: a devnet-only wallet (funded with worthless test
+SOL, key embedded in the demo client on purpose) that tops up any play
+wallet below 0.002 SOL with a 0.01 SOL stipend. New users go from first page
+load to first trade with zero external steps.
+
 ## Why the pm-AMM?
 
 - **vs. an order book:** a brand-new market has no counterparties. The pm-AMM
