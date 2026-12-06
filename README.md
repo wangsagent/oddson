@@ -62,6 +62,20 @@ Pyth key is set (Pro/Analyst API when `COINGECKO_API_KEY` is configured) —
 and resolves the market on-chain with the attested price as evidence — no
 human in the loop.
 
+## Screenshots
+
+![Live CoinGecko prices panel](docs/screenshots/live-prices.png)
+
+Live prices
+
+![One-click price market creation](docs/screenshots/one-click-create.png)
+
+One-click price market creation
+
+![Market detail](docs/screenshots/market-detail.png)
+
+Market detail
+
 ## What is new for Long Tail (Dec 2026)
 
 Built for the Superteam × CoinGecko "Long Tail" hackathon (Trading &
