@@ -181,6 +181,56 @@ async function fetchPythPriceAt(feedId, atTs) {
   };
 }
 
+// ------------------------------------------------- fallback price source --
+// CoinGecko's free API needs no key but only serves the CURRENT price, so it
+// is used only when no Pyth key is configured: the keeper polls frequently,
+// so the first check after a market closes observes a price within seconds
+// of the close. When COINGECKO_API_KEY is set (Analyst plan, granted for the
+// Superteam Long Tail hackathon), the same call goes to the Pro endpoint
+// with the key header instead. The evidence string records the source and
+// observation time either way.
+async function fetchCoinGeckoPrice(coingeckoId) {
+  const apiKey = process.env.COINGECKO_API_KEY;
+  const base = apiKey
+    ? "https://pro-api.coingecko.com/api/v3"
+    : "https://api.coingecko.com/api/v3";
+  const url = `${base}/simple/price?ids=${encodeURIComponent(coingeckoId)}&vs_currencies=usd`;
+  const headers = { accept: "application/json" };
+  if (apiKey) headers["x-cg-pro-api-key"] = apiKey;
+  const res = await fetch(url, { headers });
+  if (!res.ok) throw new Error(`CoinGecko ${res.status} for ${url}`);
+  const json = await res.json();
+  const priceUsd = Number(json?.[coingeckoId]?.usd);
+  if (!Number.isFinite(priceUsd) || priceUsd <= 0) {
+    throw new Error(`CoinGecko returned no USD price for ${coingeckoId}`);
+  }
+  return {
+    priceUsd,
+    confUsd: 0,
+    publishTime: Math.floor(Date.now() / 1000),
+    feedId: `coingecko:${coingeckoId}`,
+    source: apiKey ? "coingecko-pro" : "coingecko",
+  };
+}
+
+async function fetchPriceEvidence(entry) {
+  if (process.env.PYTH_API_KEY) {
+    const ev = await fetchPythPriceAt(entry.feedId, entry.endTs);
+    return { ...ev, source: "pyth" };
+  }
+  if (entry.coingeckoId) {
+    const via = process.env.COINGECKO_API_KEY
+      ? "using the CoinGecko Pro (Analyst) API"
+      : "using the CoinGecko fallback (current price at first check after close)";
+    log(`no PYTH_API_KEY set — ${via}`);
+    return fetchCoinGeckoPrice(entry.coingeckoId);
+  }
+  // No key and no fallback configured: let the Pyth call throw its
+  // explanatory 401 error.
+  const ev = await fetchPythPriceAt(entry.feedId, entry.endTs);
+  return { ...ev, source: "pyth" };
+}
+
 // ------------------------------------------------------------ resolving ----
 async function processEntry(client, conn, authority, entry, { dryRun }) {
   const market = new PublicKey(entry.market);
@@ -225,12 +275,15 @@ async function processEntry(client, conn, authority, entry, { dryRun }) {
     return;
   }
 
-  const ev = await fetchPythPriceAt(entry.feedId, entry.endTs);
+  const ev = await fetchPriceEvidence(entry);
   const side = ev.priceUsd >= entry.thresholdUsd ? "yes" : "no";
   const evidence =
-    `Pyth ${entry.asset}/USD @ endTs ${entry.endTs}: $${ev.priceUsd.toFixed(4)} ` +
-    `± $${ev.confUsd.toFixed(4)} (feed ${ev.feedId}, publish_time ${ev.publishTime}) ` +
-    `vs threshold $${entry.thresholdUsd} -> ${side.toUpperCase()}`;
+    ev.source === "pyth"
+      ? `Pyth ${entry.asset}/USD @ endTs ${entry.endTs}: $${ev.priceUsd.toFixed(4)} ` +
+        `± $${ev.confUsd.toFixed(4)} (feed ${ev.feedId}, publish_time ${ev.publishTime}) ` +
+        `vs threshold $${entry.thresholdUsd} -> ${side.toUpperCase()}`
+      : `CoinGecko${ev.source === "coingecko-pro" ? " (Analyst/Pro API)" : ""} ${entry.asset}/USD observed at ${ev.publishTime} (first keeper check after close @ ${entry.endTs}): ` +
+        `$${ev.priceUsd.toFixed(4)} vs threshold $${entry.thresholdUsd} -> ${side.toUpperCase()}`;
   log(`decision ${label}: ${evidence}`);
 
   if (dryRun) {
@@ -264,6 +317,14 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const kp = loadWallet();
   const conn = new Connection(RPC, "confirmed");
+  // Anchor's send.* confirms over a websocket, which is broken through this
+  // VM's proxy (EPROTO) — every landed tx would report a 30s timeout error.
+  // Replace confirmation with HTTP polling on getSignatureStatuses.
+  conn.confirmTransaction = async (strategy) => {
+    const sig = typeof strategy === "string" ? strategy : strategy.signature;
+    await confirmPoll(conn, sig);
+    return { context: { slot: 0 }, value: { err: null } };
+  };
   const provider = new AnchorProvider(conn, new Wallet(kp), { commitment: "confirmed" });
   const client = PmAmmClient.fromProvider(provider, PROGRAM_ID, USDC_MINT);
 
