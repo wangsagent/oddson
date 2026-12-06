@@ -57,8 +57,46 @@ load to first trade with zero external steps.
 **`keeper/` — a Pyth-powered auto-resolver.** The pm-AMM's own docs list
 centralized manual resolution as limitation #1. OddsOn's keeper closes that
 gap for price markets ("SOL ≥ $150 at 5pm?"): it watches registered markets,
-reads the Pyth price print at expiry, and resolves the market on-chain with
-the attested price as evidence — no human in the loop.
+reads the Pyth price print at expiry — or a CoinGecko observation when no
+Pyth key is set (Pro/Analyst API when `COINGECKO_API_KEY` is configured) —
+and resolves the market on-chain with the attested price as evidence — no
+human in the loop.
+
+## What is new for Long Tail (Dec 2026)
+
+Built for the Superteam × CoinGecko "Long Tail" hackathon (Trading &
+Financial Markets track). This feature is new work, built from Dec 5, 2026 —
+it did not exist in the Solana hackathon submission:
+
+- **Live prices, powered by CoinGecko.** The Markets tab now shows live SOL
+  and BTC prices (with 24h change), refreshed every minute, with CoinGecko
+  attribution on the panel.
+- **One-click price markets.** Each live price has a "Create market at this
+  price" button: one tap opens the Create tab with the question prefilled
+  ("SOL above $72 when this market closes?") at the live strike. The market
+  itself is still created on-chain through the pm-AMM, exactly like a
+  hand-typed one.
+- **Keeper resolves from CoinGecko.** The keeper already resolved price
+  markets from CoinGecko's free API when no Pyth key was set; it now also
+  supports the CoinGecko **Pro (Analyst) API** when `COINGECKO_API_KEY` is
+  set — the resolution evidence string records which source was used.
+
+## How CoinGecko API is used
+
+- **In the app (display):** `GET https://api.coingecko.com/api/v3/simple/price?ids=solana,bitcoin&vs_currencies=usd&include_24hr_change=true`
+  — the free public endpoint, no key, called from the browser. Powers the
+  live-price panel and the one-click strike.
+- **In the keeper (resolution):** the same `simple/price` call, with
+  `x-cg-pro-api-key` when `COINGECKO_API_KEY` is configured (CoinGecko
+  Analyst plan, granted for the Long Tail hackathon). The keeper polls
+  registered price markets and resolves them from the observed price; the
+  on-chain evidence log names the source (`coingecko` or `coingecko-pro`)
+  and the observation time.
+- **Attribution:** "Prices by CoinGecko" appears wherever CoinGecko data is
+  shown in the app.
+- **Keys:** the API key lives only in the keeper's environment
+  (`COINGECKO_API_KEY`, see `keeper/.env.example`). It is never committed
+  and never shipped in the front-end bundle.
 
 **`bots/` — a coherence/seeding bot.** New markets die empty. The bot runs a
 small farm of trader wallets that place two-sided, target-probability trades
