@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useWallet } from "../state/wallet";
 
 function toLocalInputValue(d: Date): string {
@@ -8,7 +8,13 @@ function toLocalInputValue(d: Date): string {
   )}`;
 }
 
-export function CreateMarket({ onCreated }: { onCreated: () => void }) {
+export function CreateMarket({
+  onCreated,
+  preset,
+}: {
+  onCreated: () => void;
+  preset?: { key: number; name: string } | null;
+}) {
   const { client, refreshBalances } = useWallet();
   const [name, setName] = useState("");
   const [end, setEnd] = useState(() => toLocalInputValue(new Date(Date.now() + 3600_000)));
@@ -17,6 +23,11 @@ export function CreateMarket({ onCreated }: { onCreated: () => void }) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // One-click price markets (LivePrices panel) arrive here as a preset name.
+  useEffect(() => {
+    if (preset) setName(preset.name);
+  }, [preset]);
 
   const nameBytes = new TextEncoder().encode(name).length;
   const endMs = new Date(end).getTime();
