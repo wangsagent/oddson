@@ -3,6 +3,7 @@ import { WalletProvider, useWallet } from "./state/wallet";
 import { MarketsView, type MarketRow } from "./views/Markets";
 import { MarketDetail } from "./views/MarketDetail";
 import { CreateMarket } from "./views/CreateMarket";
+import { LivePrices, formatStrike, type LivePrice } from "./views/LivePrices";
 import { Portfolio } from "./views/Portfolio";
 
 type Tab = "markets" | "create" | "portfolio";
@@ -55,6 +56,19 @@ function Header() {
 function Shell() {
   const [tab, setTab] = useState<Tab>("markets");
   const [openMarket, setOpenMarket] = useState<MarketRow | null>(null);
+  const [createPreset, setCreatePreset] = useState<{ key: number; name: string } | null>(null);
+
+  // LivePrices panel -> one tap opens Create with the question prefilled at
+  // the live strike ("SOL above $72 when this market closes?").
+  const onCreatePriceMarket = (p: LivePrice) => {
+    const strike = formatStrike(p.usd);
+    setCreatePreset({
+      key: Date.now(),
+      name: `${p.symbol} above $${strike} when this market closes?`,
+    });
+    setTab("create");
+    setOpenMarket(null);
+  };
 
   return (
     <div className="app">
@@ -81,10 +95,14 @@ function Shell() {
           (openMarket ? (
             <MarketDetail row={openMarket} onBack={() => setOpenMarket(null)} />
           ) : (
-            <MarketsView onOpen={setOpenMarket} />
+            <>
+              <LivePrices onCreatePriceMarket={onCreatePriceMarket} />
+              <MarketsView onOpen={setOpenMarket} />
+            </>
           ))}
         {tab === "create" && (
           <CreateMarket
+            preset={createPreset}
             onCreated={() => {
               setTab("markets");
               setOpenMarket(null);
